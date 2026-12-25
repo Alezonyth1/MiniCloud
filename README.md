@@ -1,156 +1,105 @@
-# MiniCloud ☁️
+# MiniCloud
 
-MiniCloud is a personal cloud storage and file sharing system built with a focus on security, performance, and reliability. This system is designed to run in a Linux VPS environment with stable process management.
+Archive of a school software project (RPL): a web-based file storage and sharing app featuring AES-256-CBC encryption, OTP authentication via Brevo, session tokens, and real-time share notifications over SSE.
 
-**Recommended VPS Specifications:**
-* RAM: 4GB
-* CPU: 2/4 vCPU
-* Storage: 100/500 GB
+## Features
 
-## 🛠️ Tech Stack
+- User registration and password reset with email OTP (Brevo API)
+- Login with `bcryptjs`-hashed passwords and `sessionToken`
+- Encrypted file uploads using AES-256-CBC (random IV per file, stored in `uploads/*.enc`)
+- Private and shared file downloads (streaming decryption)
+- File sharing between users with real-time SSE notifications
+- Per-user storage quota (2 GB) and per-file size limit via `MAX_FILE_BYTES`
+- Legacy frontend compatibility mode (`ALLOW_LEGACY_AUTH=true`)
 
-* **Backend:** Node.js with Express.js framework.
-* **Security:** * `bcryptjs`: For password hashing.
-    * `crypto`: For generating secure, unique file IDs.
-* **Storage & Handling:** `multer` (for multipart file upload) and Node.js built-in Filesystem (FS) module.
-* **Real-time Communication:** Server-Sent Events (SSE) for real-time file sharing notifications.
-* **DevOps:** PM2 as a Process Manager to ensure 24/7 uptime.
-* **Connectivity:** Axios with IPv4 optimization for API connection stability.
+## Tech Stack
 
----
+- Node.js + Express
+- Multer (`memoryStorage`)
+- Axios (Brevo API)
+- bcryptjs
+- SSE (`/api/stream`)
+- JSON storage (`db.json`) with atomic writes
 
-## 🎨 Design & UI/UX Guidelines
-
-This system features a **Modern Minimalist Dashboard** theme, focusing on clean navigation and high functionality.
-
-### 1. Color Palette
-* **Primary (Trust Blue):** `#2563eb` (Used for primary buttons: Upload, Login, Share for a professional cloud-app look).
-* **Background:** `#f9fafb` (Off-white for eye comfort).
-* **Text:** `#1e293b` (Dark Slate).
-
-### 2. Layout & UX
-* **Structure:** Sidebar (Navigation) on the left, Main Area (File Table) on the right.
-* **UX Features:**
-    * **Drag & Drop:** Intuitive file uploads.
-    * **Toast Notification:** Replaces standard browser `alert()` for professional feedback.
-    * **Real-time Update:** The file list dashboard automatically updates via SSE when changes occur (no refresh needed).
-    * **Loading State:** Buttons change to `disabled` with "Uploading..." text to prevent double-submissions.
-* **Visual:** Icons (Lucide/FontAwesome) for file type identification and responsive design (tables convert to cards on mobile).
-
----
-
-## ⚙️ Installation Guide
-
-Ensure you have SSH access to your VPS before starting.
-
-### 1. Initial Setup
-Navigate to your project directory and install the required libraries:
-
-```bash
-cd ~/MiniCloud
-npm install
-
-```
-
-### 2. Server Configuration
-
-Open `server.js`, locate line 61, and adjust the `sender` data for Brevo email integration:
-
-```javascript
-const payload = {
-    sender: { name: "Your Name", email: "your-verified-email@brevo.com" },
-    // ... other configurations
-}
-
-```
-
-Create or edit the `.env` file in the project directory:
-
-```bash
-nano .env
-
-```
-
-Add your API Key:
+## Project Structure
 
 ```text
-BREVO_API_KEY=xkeysib-xxxx-xxxx
-
+MiniCloud/
+├── public/              # static frontend
+├── server/
+│   └── server.js        # Express backend
+├── uploads/             # encrypted files (*.enc)
+├── db.json              # runtime JSON database
+├── .env                 # local config (do not commit)
+├── .env.example         # config template
+├── .gitignore
+└── package.json
 ```
 
-*(Save with Ctrl + O, Enter, then Ctrl + X)*
+## Prerequisites
 
-### 3. Deployment (PM2)
+- Node.js 18+
+- Brevo account for OTP email delivery
 
-Start the application in the background:
+## Installation
+
+1. Clone the repository and enter the project directory:
+   ```bash
+   git clone https://github.com/Alezonyth1/MiniCloud.git
+   cd MiniCloud
+   ```
+2. Install dependencies:
+   ```bash
+   npm install
+   ```
+3. Create `.env` from the template:
+   ```bash
+   cp .env.example .env
+   ```
+4. Fill in the variables in `.env`:
+   ```env
+   PORT=3000
+   BREVO_API_KEY=your_brevo_api_key
+   BREVO_SENDER_EMAIL=your_sender@example.com
+   ENCRYPTION_SECRET=change_me_long_random_secret
+   ENCRYPTION_SALT=change_me_random_salt
+   MAX_FILE_BYTES=52428800
+   ALLOW_LEGACY_AUTH=true
+   ```
+   `ENCRYPTION_SECRET` and `ENCRYPTION_SALT` are required; the server exits if either is missing. The sender email is read from `BREVO_SENDER_EMAIL` instead of being hardcoded in `server.js`.
+
+## Running the Server
 
 ```bash
-# Start application
-pm2 start server/server.js --name minicloud
-
-# Save configuration to ensure auto-restart on reboot
-pm2 save
-
-# Check logs in SSH
-pm2 logs minicloud --lines 20
-
+node server/server.js
 ```
 
----
+The server listens on `http://localhost:3000` by default.
 
-## 📧 Brevo Integration Configuration
+## Compatibility Notes
 
-To ensure OTP emails are sent successfully, follow these steps:
+- `ALLOW_LEGACY_AUTH=true` keeps the legacy frontend working by accepting `username` in query/body without requiring a `sessionToken`.
+- To enforce tokens on every request, set `ALLOW_LEGACY_AUTH=false` and send `sessionToken` via the `x-session-token` header or `sessionToken` query param (including for the `EventSource` at `/api/stream`).
+- If existing `.enc` files must remain decryptable, set `ENCRYPTION_SECRET` and `ENCRYPTION_SALT` to the previous values before migrating. Otherwise, old files must be re-uploaded.
 
-1. **Whitelisting IP:**
-* Retrieve your server's public IP using: `curl ifconfig.me`
-* Login to your [Brevo Dashboard](https://app.brevo.com/security/authorised_ips).
-* Add your server's IP to the *Authorised IPs* list.
+## Main Endpoints
 
+- `POST /api/request-register-otp`
+- `POST /api/verify-register`
+- `POST /api/login`
+- `POST /api/session-check`
+- `POST /api/request-reset-otp`
+- `POST /api/reset-password`
+- `GET /api/stream`
+- `GET /api/files`
+- `GET /api/shared-files`
+- `POST /api/upload`
+- `DELETE /api/files/:id`
+- `GET /api/download/:id`
+- `GET /api/download-shared/:id`
+- `POST /api/share`
 
-2. **Connection Optimization:**
-Ensure the email sending function in `server.js` includes `family: 4` to force connection via IPv4, which is more stable on VPS:
-
-```javascript
-await axios.post(url, payload, {
-    family: 4, 
-    headers: {
-        'api-key': process.env.BREVO_API_KEY,
-        'Content-Type': 'application/json'
-    }
-});
-
-```
-
----
-
-## 🛠️ Troubleshooting
-
-If you encounter issues, use the following commands:
-
-* **Application inaccessible (Port 3000 busy):**
-
-```bash
-fuser -k 3000/tcp
-pm2 restart minicloud
-
-```
-
-* **View Error Logs:**
-
-```bash
-pm2 logs minicloud --lines 50
-
-```
-
-* **If ETIMEDOUT persists:**
-
-```bash
-unset HTTPS_PROXY
-unset HTTP_PROXY
-
-```
-
----
-
-*Maintained by Rifqi Ardianto.*
+## Security and Repository Notes
+- Never commit `.env`, `db.json`, `uploads/`, or `node_modules/`.
+- Ensure `.gitignore` lists each pattern on its own line (`node_modules/`, `.env`, `*.log`, `db.json`, `uploads/`, `.DS_Store`).
+- This project is archived for portfolio/school purposes; for production, migrate from JSON storage to a proper database.
